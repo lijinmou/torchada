@@ -200,7 +200,7 @@ CUDA Graph capture 和 `torch.compile` AOT 缓存保持兼容。打补丁后的
 `torch.load(..., weights_only=True)` 恢复：在 PyTorch 提供安全名单 API 时，
 torchada 会注册自身的设备构造器。其他自定义 checkpoint 类仍需单独明确授权。
 
-还有三处补丁保证编译路径端到端可用：
+还有四处补丁保证编译路径端到端可用：
 
 - `torch.cuda._get_device_index` 会映射到 MUSA 对应实现，TorchDynamo 正是通过它来建模
   `torch.cuda.device(...)`。缺少该映射时，编译一个打开设备上下文的函数会抛出
@@ -210,6 +210,10 @@ torchada 会注册自身的设备构造器。其他自定义 checkpoint 类仍�
   （Inductor 执行的是自己生成的代码，因此两种情况都不受影响。）
 - `MUSA_VISIBLE_DEVICES` 是权威值并会镜像到 `CUDA_VISIBLE_DEVICES`；仅设置 CUDA 变量时，
   其值会补写到 MUSA 变量。Inductor 的 autotune 子进程读取的是 MUSA 变量。
+- TorchDynamo 会把 `Tensor.is_cuda` 特判为 `device.type == "cuda"`，绕过 torchada 对
+  eager 属性的补丁，使编译后的代码在 MUSA 上看到 `False`。torchada 让编译路径与 eager
+  一致返回 `True`；否则断言 `tensor.is_cuda` 的 CUDA 代码（如 Transformer Engine 的
+  `prepare_forward`）会在追踪阶段失败。
 
 在 `2.11.0.post2` 之前的 torch_musa 上，Inductor matmul 模板启发式注册表中缺失的 `musa`
 条目会从 CUDA 条目补齐；更新的版本会自行注册，torchada 不做干预。

@@ -216,7 +216,7 @@ Device metadata saved after importing torchada can also be restored with
 with PyTorch's safe-global allowlist when that API is available. Unrelated custom
 checkpoint classes still require their own explicit allowlisting.
 
-Three more patches keep compiled code working end to end:
+Four more patches keep compiled code working end to end:
 
 - `torch.cuda._get_device_index` is mapped to its MUSA counterpart, which is what
   TorchDynamo calls to model `torch.cuda.device(...)`. Without it, compiling a
@@ -229,6 +229,10 @@ Three more patches keep compiled code working end to end:
 - `MUSA_VISIBLE_DEVICES` is authoritative and mirrored to `CUDA_VISIBLE_DEVICES`; when
   only the CUDA variable is set, it is copied to the MUSA variable. Inductor's autotune
   subprocess reads the MUSA variable.
+- TorchDynamo specializes `Tensor.is_cuda` to `device.type == "cuda"`, which bypassed
+  torchada's eager patch and made compiled code see `False` on MUSA. torchada reports
+  `True` inside compiled code too, matching eager; without it, CUDA code that asserts
+  `tensor.is_cuda` (e.g. Transformer Engine's `prepare_forward`) fails while tracing.
 
 On torch_musa releases before `2.11.0.post2`, missing `musa` entries in Inductor's
 matmul template-heuristic registry are filled in from the CUDA entries; newer releases

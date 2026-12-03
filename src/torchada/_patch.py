@@ -3517,6 +3517,54 @@ def apply_patches():
     _patched = True
 
 
+def _apply_dynamo_tensor_is_cuda(module) -> bool:
+    """Teach Dynamo that a MUSA tensor is CUDA-compatible for ``Tensor.is_cuda``.
+
+    ``TensorVariable.method_attr_is_cuda`` hard-codes ``device.type == "cuda"``,
+    so compiled code sees ``False`` on MUSA even though torchada patches the eager
+    property to ``True``.  CUDA-authored code that asserts ``tensor.is_cuda``
+    (Transformer Engine's ``prepare_forward``, for one) then fails while Dynamo
+    traces it.  The wrapper returns the same constant for a MUSA device and keeps
+    the original behavior everywhere else.
+    """
+    tensor_variable = getattr(module, "TensorVariable", None)
+    # A torch release may rename the method; skip instead of breaking the import.
+    original = getattr(tensor_variable, "method_attr_is_cuda", None)
+    if original is None or getattr(original, "_torchada_musa_is_cuda", False):
+        return False
+
+    from torch._dynamo.variables.constant import ConstantVariable
+
+    def method_attr_is_cuda(self, tx):
+        device = getattr(self, "device", None)
+        if device is not None and getattr(device, "type", None) == "musa":
+            return ConstantVariable.create(True)
+        return original(self, tx)
+
+    method_attr_is_cuda._torchada_musa_is_cuda = True
+    tensor_variable.method_attr_is_cuda = method_attr_is_cuda
+    return True
+
+
+@patch_function
+def _patch_dynamo_tensor_is_cuda():
+    """Report ``Tensor.is_cuda`` as ``True`` for MUSA tensors inside torch.compile.
+
+    TorchDynamo specializes ``Tensor.is_cuda`` to ``device.type == "cuda"`` in
+    ``torch._dynamo.variables.tensor``, which bypasses torchada's eager property
+    patch.  Aligning the two keeps compiled and eager behavior identical on MUSA.
+    torch 2.9 and 2.11 already import that module during ``import torch``, so this
+    lookup does not add an import at torchada startup.
+    """
+    if not is_musa_platform():
+        return
+    try:
+        from torch._dynamo.variables import tensor as dynamo_tensor
+    except ImportError:
+        return
+    _apply_dynamo_tensor_is_cuda(dynamo_tensor)
+
+
 def is_patched() -> bool:
     """Check if patches have been applied."""
     return _patched

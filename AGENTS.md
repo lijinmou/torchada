@@ -81,7 +81,12 @@ before `import torch` and new patches inside a `@patch_function`:
    `is_cuda_platform()`, `is_cpu_platform()`, `is_gpu_device()`,
    `is_cuda_like_device()`. Never re-implement these checks locally.
 3. **Patching** (`_patch.py`) — `@patch_function`-decorated functions collected and
-   applied by `apply_patches()`; `is_patched()` reports state.
+   applied by `apply_patches()`; `is_patched()` reports state. TorchDynamo's
+   `TensorVariable.method_attr_is_cuda` hardcodes `device.type == "cuda"`, so
+   `_patch_dynamo_tensor_is_cuda` wraps it for MUSA; the attribute is private and is
+   looked up with `getattr`, so a rename skips the patch instead of breaking
+   `import torchada`, while `TestDynamoTensorIsCuda::test_compiled_is_cuda_matches_eager`
+   flags the drift.
 4. **Source porting for extensions** (`utils/cpp_extension.py` + `_mappings/`) —
    `SimplePorting` rewrites CUDA sources in place (no `<dir>_musa` mirror) using
    `MAPPING_RULE`; `.cu`/`.cuh` compile as MUSA by selecting the `-x musa` rule in
